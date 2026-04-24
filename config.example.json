@@ -26,6 +26,21 @@
       "x": 557,
       "y": 665
     },
+    "direct_input_menu_click": {
+      "x": 553,
+      "y": 725
+    },
+    "direct_input_field_click": {
+      "x": 551,
+      "y": 606
+    },
+    "direct_input_apply_click": {
+      "x": 573,
+      "y": 667
+    },
+    "direct_input_down_count": 4,
+    "after_direct_input_open_pause": 0.2,
+    "submit_direct_input_with_enter": false,
     "after_select_pause": 0.2,
     "after_context_open_pause": 0.25,
     "submenu_open_pause": 0.15,

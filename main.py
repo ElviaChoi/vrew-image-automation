@@ -1,7 +1,6 @@
 import argparse
 import csv
 import json
-import sys
 import time
 from dataclasses import dataclass
 from io import BytesIO
@@ -23,6 +22,8 @@ pyautogui.PAUSE = 0.15
 class SceneItem:
     dialog_start: str
     image_path: Path
+    start_clip: int | None = None
+    end_clip: int | None = None
 
 
 def resolve_image_path(input_path: Path, raw_value: str) -> Path:
@@ -39,6 +40,15 @@ def resolve_image_path(input_path: Path, raw_value: str) -> Path:
     return (images_dir / raw_value).resolve()
 
 
+def parse_optional_clip_number(value) -> int | None:
+    if value is None:
+        return None
+    text = str(value).strip()
+    if not text:
+        return None
+    return int(text)
+
+
 def load_config(path: Path) -> dict:
     with path.open("r", encoding="utf-8") as f:
         return json.load(f)
@@ -50,7 +60,7 @@ def load_scene_items(path: Path) -> list[SceneItem]:
         return load_scene_items_from_csv(path)
     if suffix in {".xlsx", ".xlsm"}:
         return load_scene_items_from_xlsx(path)
-    raise ValueError(f"지원하지 않는 입력 파일 형식입니다: {path.suffix}")
+    raise ValueError(f"Unsupported input file type: {path.suffix}")
 
 
 def load_scene_items_from_csv(path: Path) -> list[SceneItem]:
@@ -61,11 +71,13 @@ def load_scene_items_from_csv(path: Path) -> list[SceneItem]:
             dialog_start = (row.get("dialog_start") or "").strip()
             image_path = (row.get("image_path") or "").strip()
             if not dialog_start or not image_path:
-                raise ValueError(f"{path} {idx}행: dialog_start, image_path가 모두 필요합니다.")
+                raise ValueError(f"{path} row {idx}: dialog_start and image_path are required.")
             items.append(
                 SceneItem(
                     dialog_start=dialog_start,
                     image_path=resolve_image_path(path, image_path),
+                    start_clip=parse_optional_clip_number(row.get("start_clip")),
+                    end_clip=parse_optional_clip_number(row.get("end_clip")),
                 )
             )
     return items
@@ -74,28 +86,39 @@ def load_scene_items_from_csv(path: Path) -> list[SceneItem]:
 def load_scene_items_from_xlsx(path: Path) -> list[SceneItem]:
     workbook = load_workbook(path, data_only=True)
     sheet = workbook.active
-    header = [sheet.cell(row=1, column=1).value, sheet.cell(row=1, column=2).value]
-    if header != ["dialog_start", "image_path"]:
-        raise ValueError(f"{path} 첫 행은 dialog_start, image_path 이어야 합니다.")
+
+    headers: dict[str, int] = {}
+    for col in range(1, sheet.max_column + 1):
+        value = sheet.cell(row=1, column=col).value
+        if value is not None:
+            headers[str(value).strip()] = col
+
+    required = {"dialog_start", "image_path"}
+    if not required.issubset(headers.keys()):
+        raise ValueError(f"{path} must include dialog_start and image_path columns.")
 
     items: list[SceneItem] = []
     row = 2
     while True:
-        dialog_value = sheet.cell(row=row, column=1).value
-        image_value = sheet.cell(row=row, column=2).value
+        dialog_value = sheet.cell(row=row, column=headers["dialog_start"]).value
+        image_value = sheet.cell(row=row, column=headers["image_path"]).value
+        start_value = sheet.cell(row=row, column=headers["start_clip"]).value if "start_clip" in headers else None
+        end_value = sheet.cell(row=row, column=headers["end_clip"]).value if "end_clip" in headers else None
 
-        if dialog_value is None and image_value is None:
+        if dialog_value is None and image_value is None and start_value is None and end_value is None:
             break
 
         dialog_start = str(dialog_value or "").strip()
         image_path = str(image_value or "").strip()
         if not dialog_start or not image_path:
-            raise ValueError(f"{path} {row}행: dialog_start, image_path가 모두 필요합니다.")
+            raise ValueError(f"{path} row {row}: dialog_start and image_path are required.")
 
         items.append(
             SceneItem(
                 dialog_start=dialog_start,
                 image_path=resolve_image_path(path, image_path),
+                start_clip=parse_optional_clip_number(start_value),
+                end_clip=parse_optional_clip_number(end_value),
             )
         )
         row += 1
@@ -110,7 +133,7 @@ def find_vrew_window(keyword: str):
         if title and keyword.lower() in title.lower():
             candidates.append(window)
     if not candidates:
-        raise RuntimeError(f"'{keyword}'가 포함된 Vrew 창을 찾지 못했습니다.")
+        raise RuntimeError(f"Could not find a window containing '{keyword}'.")
     return candidates[0]
 
 
@@ -118,7 +141,7 @@ def get_target_window(config: dict):
     if config.get("use_active_window", True):
         window = gw.getActiveWindow()
         if window is None:
-            raise RuntimeError("현재 활성 창을 가져오지 못했습니다. Vrew 창을 맨 앞으로 띄운 뒤 다시 시도하세요.")
+            raise RuntimeError("Could not read the active window. Bring Vrew to the front and try again.")
         return window
     return find_vrew_window(config["vrew_window_keyword"])
 
@@ -134,15 +157,6 @@ def relative_to_absolute(point: dict | None, window) -> tuple[int, int] | None:
     return origin_x + point["x"], origin_y + point["y"]
 
 
-def activate_vrew(config: dict) -> None:
-    window = get_target_window(config)
-    if window.isMinimized:
-        window.restore()
-        time.sleep(0.3)
-    window.activate()
-    time.sleep(config["timing"]["after_activate"])
-
-
 def click_point(point: dict | None, window, pause: float = 0.2) -> None:
     absolute = relative_to_absolute(point, window)
     if not absolute:
@@ -156,6 +170,15 @@ def hotkey(*keys: str, pause: float = 0.2) -> None:
     time.sleep(pause)
 
 
+def activate_vrew(config: dict) -> None:
+    window = get_target_window(config)
+    if window.isMinimized:
+        window.restore()
+        time.sleep(0.3)
+    window.activate()
+    time.sleep(config["timing"]["after_activate"])
+
+
 def type_search_text(text: str, pause: float = 0.2) -> None:
     pyperclip.copy(text)
     hotkey("ctrl", "a", pause=0.05)
@@ -165,7 +188,7 @@ def type_search_text(text: str, pause: float = 0.2) -> None:
 
 def load_image_to_clipboard(image_path: Path) -> None:
     if not image_path.exists():
-        raise FileNotFoundError(f"이미지 파일을 찾을 수 없습니다: {image_path}")
+        raise FileNotFoundError(f"Image file not found: {image_path}")
 
     image = Image.open(image_path).convert("RGB")
     output = BytesIO()
@@ -194,7 +217,7 @@ def paste_image(config: dict) -> None:
     hotkey("ctrl", "v", pause=config["timing"]["after_paste_image"])
 
 
-def extend_image_to_end(config: dict) -> None:
+def extend_image_range(item: SceneItem, config: dict, force_current_to_end: bool = False) -> None:
     range_cfg = config.get("range_apply")
     if not range_cfg or not range_cfg.get("enabled"):
         return
@@ -207,9 +230,8 @@ def extend_image_to_end(config: dict) -> None:
     divider_x = range_cfg.get("panel_divider_x")
     offset_x = range_cfg.get("select_image_offset_from_divider_x")
     if divider_x is not None and offset_x is not None:
-        current_window_divider_x = divider_x
         select_point = {
-            "x": current_window_divider_x + offset_x,
+            "x": divider_x + offset_x,
             "y": select_point["y"],
         }
 
@@ -219,16 +241,31 @@ def extend_image_to_end(config: dict) -> None:
     pyautogui.rightClick(*absolute)
     time.sleep(range_cfg.get("after_context_open_pause", 0.2))
     click_point(range_cfg.get("apply_range_menu_click"), window, pause=range_cfg.get("submenu_open_pause", 0.15))
-    click_point(range_cfg.get("apply_current_to_end_click"), window, pause=0.05)
+
+    if not force_current_to_end and item.start_clip is not None and item.end_clip is not None:
+        click_point(range_cfg.get("direct_input_menu_click"), window, pause=0.05)
+        time.sleep(range_cfg.get("after_direct_input_open_pause", 0.2))
+        range_text = f"{item.start_clip}-{item.end_clip}"
+        click_point(range_cfg.get("direct_input_field_click"), window, pause=0.05)
+        pyperclip.copy(range_text)
+        hotkey("ctrl", "a", pause=0.05)
+        hotkey("ctrl", "v", pause=0.05)
+        if range_cfg.get("submit_direct_input_with_enter", True):
+            pyautogui.press("enter")
+        else:
+            click_point(range_cfg.get("direct_input_apply_click"), window, pause=0.05)
+    else:
+        click_point(range_cfg.get("apply_current_to_end_click"), window, pause=0.05)
+
     time.sleep(config["timing"].get("after_range_apply", 0.6))
 
 
 def drag_image_length(config: dict) -> None:
-    window = get_target_window(config)
     drag_cfg = config.get("drag")
     if not drag_cfg or not drag_cfg.get("enabled"):
         return
 
+    window = get_target_window(config)
     select_point = relative_to_absolute(drag_cfg.get("select_image_click"), window)
     start = relative_to_absolute(drag_cfg["handle_start"], window)
     end = relative_to_absolute(drag_cfg["drag_to"], window)
@@ -242,73 +279,76 @@ def drag_image_length(config: dict) -> None:
     time.sleep(config["timing"]["after_drag"])
 
 
-def process_scene(item: SceneItem, config: dict, index: int, total: int) -> None:
-    print(f"[{index}/{total}] 검색: {item.dialog_start}")
+def process_scene(item: SceneItem, config: dict, index: int, total: int, mode: str) -> None:
+    print(f"[{index}/{total}] Search: {item.dialog_start}")
     search_dialog(item.dialog_start, config)
 
-    print(f"[{index}/{total}] 클립보드 로드: {item.image_path}")
-    load_image_to_clipboard(item.image_path)
+    if mode in {"full", "insert"}:
+        print(f"[{index}/{total}] Clipboard load: {item.image_path}")
+        load_image_to_clipboard(item.image_path)
 
-    print(f"[{index}/{total}] 붙여넣기")
-    paste_image(config)
+        print(f"[{index}/{total}] Paste")
+        paste_image(config)
 
     if config.get("range_apply", {}).get("enabled"):
-        print(f"[{index}/{total}] 적용 범위 변경")
-        extend_image_to_end(config)
+        if mode == "range" and (item.start_clip is None or item.end_clip is None):
+            print(f"[{index}/{total}] Skip range update: missing start_clip/end_clip")
+        else:
+            print(f"[{index}/{total}] Range apply")
+            extend_image_range(item, config, force_current_to_end=(mode == "insert"))
 
     if config.get("drag", {}).get("enabled"):
-        print(f"[{index}/{total}] 길이 드래그")
+        print(f"[{index}/{total}] Drag length")
         drag_image_length(config)
 
 
-def run(config_path: Path, csv_path: Path) -> None:
+def run(config_path: Path, csv_path: Path, mode: str) -> None:
     config = load_config(config_path)
     items = load_scene_items(csv_path)
 
-    print("5초 후 시작합니다. 바로 Vrew 창으로 전환하세요.")
+    print("Starting in 5 seconds. Switch back to Vrew now.")
     time.sleep(5)
     activate_vrew(config)
 
     total = len(items)
     for idx, item in enumerate(items, start=1):
-        process_scene(item, config, idx, total)
+        process_scene(item, config, idx, total, mode)
         time.sleep(config["timing"]["between_items"])
 
-    print("완료")
+    print("Done")
 
 
 def print_mouse_position() -> None:
-    print("좌표 측정 모드입니다.")
-    print("Vrew 창을 맨 앞으로 띄운 상태에서, 마우스를 원하는 위치에 올린 뒤 Enter를 누르세요.")
-    print("종료하려면 q 입력 후 Enter를 누르세요.")
+    print("Coordinate mode")
+    print("Bring Vrew to the front, move the mouse to the target, then press Enter.")
+    print("Type q and press Enter to quit.")
     while True:
         command = input("> ").strip().lower()
         if command == "q":
-            print("종료")
+            print("Exit")
             return
         try:
             window = find_vrew_window("Vrew")
         except RuntimeError:
             window = gw.getActiveWindow()
             if window is None:
-                print("활성 창을 찾지 못했습니다. Vrew 창을 클릭한 뒤 다시 Enter를 누르세요.")
+                print("No active window found. Click Vrew and try again.")
                 continue
         x, y = pyautogui.position()
         origin_x, origin_y = get_window_origin(window)
-        relative_x = x - origin_x
-        relative_y = y - origin_y
-        print(f"relative_x={relative_x}, relative_y={relative_y}")
+        print(f"relative_x={x - origin_x}, relative_y={y - origin_y}")
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Vrew 이미지 자동 붙여넣기 초안")
+    parser = argparse.ArgumentParser(description="Vrew image automation")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    run_parser = subparsers.add_parser("run", help="CSV 기준으로 Vrew 자동화를 실행합니다.")
+    run_parser = subparsers.add_parser("run", help="Run the Vrew automation.")
     run_parser.add_argument("--config", default="config.example.json")
-    run_parser.add_argument("--csv", default="scenes.example.csv")
+    run_parser.add_argument("--csv", default="scenes.template.xlsx")
+    run_parser.add_argument("--mode", choices=["full", "insert", "range"], default="full")
 
-    subparsers.add_parser("coords", help="좌표 측정 모드")
+    subparsers.add_parser("coords", help="Show relative mouse coordinates.")
     return parser
 
 
@@ -320,7 +360,7 @@ def main() -> None:
         print_mouse_position()
         return
 
-    run(Path(args.config), Path(args.csv))
+    run(Path(args.config), Path(args.csv), args.mode)
 
 
 if __name__ == "__main__":
