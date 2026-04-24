@@ -1,0 +1,66 @@
+{
+  "use_active_window": true,
+  "move_to_previous_clip_before_paste": false,
+  "vrew_window_keyword": "Vrew",
+  "search_result_click": {
+    "x": 1080,
+    "y": 389
+  },
+  "target_clip_click": {
+    "x": 734,
+    "y": 277
+  },
+  "range_apply": {
+    "enabled": true,
+    "select_image_click": {
+      "x": 434,
+      "y": 569
+    },
+    "apply_range_menu_click": {
+      "x": 554,
+      "y": 694
+    },
+    "apply_current_to_end_click": {
+      "x": 557,
+      "y": 665
+    },
+    "after_select_pause": 0.2,
+    "after_context_open_pause": 0.25,
+    "submenu_open_pause": 0.15,
+    "menu_key_pause": 0.06
+  },
+  "drag": {
+    "enabled": false,
+    "select_image_click": {
+      "x": 658,
+      "y": 306
+    },
+    "handle_start": {
+      "x": 579,
+      "y": 348
+    },
+    "next_clip_thumbnail_click": {
+      "x": 582,
+      "y": 538
+    },
+    "drag_end_offset_y": -150,
+    "drag_to": {
+      "x": 558,
+      "y": 437
+    },
+    "duration": 0.3
+  },
+  "timing": {
+    "after_activate": 0.7,
+    "after_open_search": 0.3,
+    "after_paste_search_text": 0.2,
+    "after_search_enter": 1.4,
+    "after_result_click": 0.8,
+    "after_paste_image": 1.0,
+    "before_range_apply": 0.4,
+    "after_range_apply": 0.7,
+    "before_drag": 0.5,
+    "after_drag": 0.5,
+    "between_items": 0.8
+  }
+}

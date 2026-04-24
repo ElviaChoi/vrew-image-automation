@@ -1,0 +1,6 @@
+node_modules/
+__pycache__/
+*.pyc
+images/
+scenes.template.xlsx
+~$scenes.template.xlsx
