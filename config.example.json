@@ -12,6 +12,8 @@
   },
   "range_apply": {
     "enabled": true,
+    "panel_divider_x": 481,
+    "select_image_offset_from_divider_x": -47,
     "select_image_click": {
       "x": 434,
       "y": 569

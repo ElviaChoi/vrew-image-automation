@@ -204,6 +204,15 @@ def extend_image_to_end(config: dict) -> None:
     if not select_point:
         return
 
+    divider_x = range_cfg.get("panel_divider_x")
+    offset_x = range_cfg.get("select_image_offset_from_divider_x")
+    if divider_x is not None and offset_x is not None:
+        current_window_divider_x = divider_x
+        select_point = {
+            "x": current_window_divider_x + offset_x,
+            "y": select_point["y"],
+        }
+
     time.sleep(config["timing"].get("before_range_apply", 0.3))
     click_point(select_point, window, pause=range_cfg.get("after_select_pause", 0.2))
     absolute = relative_to_absolute(select_point, window)
