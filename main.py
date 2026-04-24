@@ -217,7 +217,20 @@ def paste_image(config: dict) -> None:
     hotkey("ctrl", "v", pause=config["timing"]["after_paste_image"])
 
 
-def extend_image_range(item: SceneItem, config: dict, force_current_to_end: bool = False) -> None:
+def resolve_end_clip(item: SceneItem, next_item: SceneItem | None) -> int | None:
+    if item.end_clip is not None:
+        return item.end_clip
+    if next_item is not None and next_item.start_clip is not None:
+        return next_item.start_clip - 1
+    return None
+
+
+def extend_image_range(
+    item: SceneItem,
+    config: dict,
+    next_item: SceneItem | None = None,
+    force_current_to_end: bool = False,
+) -> None:
     range_cfg = config.get("range_apply")
     if not range_cfg or not range_cfg.get("enabled"):
         return
@@ -242,10 +255,12 @@ def extend_image_range(item: SceneItem, config: dict, force_current_to_end: bool
     time.sleep(range_cfg.get("after_context_open_pause", 0.2))
     click_point(range_cfg.get("apply_range_menu_click"), window, pause=range_cfg.get("submenu_open_pause", 0.15))
 
-    if not force_current_to_end and item.start_clip is not None and item.end_clip is not None:
+    effective_end_clip = resolve_end_clip(item, next_item)
+
+    if not force_current_to_end and item.start_clip is not None and effective_end_clip is not None:
         click_point(range_cfg.get("direct_input_menu_click"), window, pause=0.05)
         time.sleep(range_cfg.get("after_direct_input_open_pause", 0.2))
-        range_text = f"{item.start_clip}-{item.end_clip}"
+        range_text = f"{item.start_clip}-{effective_end_clip}"
         click_point(range_cfg.get("direct_input_field_click"), window, pause=0.05)
         pyperclip.copy(range_text)
         hotkey("ctrl", "a", pause=0.05)
@@ -279,7 +294,14 @@ def drag_image_length(config: dict) -> None:
     time.sleep(config["timing"]["after_drag"])
 
 
-def process_scene(item: SceneItem, config: dict, index: int, total: int, mode: str) -> None:
+def process_scene(
+    item: SceneItem,
+    config: dict,
+    index: int,
+    total: int,
+    mode: str,
+    next_item: SceneItem | None = None,
+) -> None:
     print(f"[{index}/{total}] Search: {item.dialog_start}")
     search_dialog(item.dialog_start, config)
 
@@ -291,11 +313,19 @@ def process_scene(item: SceneItem, config: dict, index: int, total: int, mode: s
         paste_image(config)
 
     if config.get("range_apply", {}).get("enabled"):
-        if mode == "range" and (item.start_clip is None or item.end_clip is None):
-            print(f"[{index}/{total}] Skip range update: missing start_clip/end_clip")
+        effective_end_clip = resolve_end_clip(item, next_item)
+        if mode == "range" and item.start_clip is None:
+            print(f"[{index}/{total}] Skip range update: missing start_clip")
         else:
             print(f"[{index}/{total}] Range apply")
-            extend_image_range(item, config, force_current_to_end=(mode == "insert"))
+            if item.start_clip is not None and effective_end_clip is not None and mode != "insert":
+                print(f"[{index}/{total}] Range value: {item.start_clip}-{effective_end_clip}")
+            extend_image_range(
+                item,
+                config,
+                next_item=next_item,
+                force_current_to_end=(mode == "insert"),
+            )
 
     if config.get("drag", {}).get("enabled"):
         print(f"[{index}/{total}] Drag length")
@@ -312,7 +342,8 @@ def run(config_path: Path, csv_path: Path, mode: str) -> None:
 
     total = len(items)
     for idx, item in enumerate(items, start=1):
-        process_scene(item, config, idx, total, mode)
+        next_item = items[idx] if idx < total else None
+        process_scene(item, config, idx, total, mode, next_item=next_item)
         time.sleep(config["timing"]["between_items"])
 
     print("Done")

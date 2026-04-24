@@ -1,67 +1,99 @@
-# Vrew Image Automation
+# 🎬 Vrew Image Automation
 
-현재 버전은 아래 흐름을 자동화합니다.
+Vrew에서 장면별 이미지 삽입과 적용 범위 변경을 자동화하는 Windows용 Python 스크립트입니다.
 
-- `Ctrl+F`로 대사 검색
-- 대상 클립 선택
-- 이미지 붙여넣기
-- 왼쪽 패널 이미지 항목 선택
-- `적용 범위 변경`
-- `end_clip`가 있으면 `직접 입력`
-- 없으면 `현재 클립부터 끝까지`
+현재 지원 기능:
+- 대사 검색 후 해당 클립에 이미지 삽입
+- 이미지를 `현재 클립부터 끝까지` 자동 적용
+- `start_clip`, `end_clip` 값을 이용한 직접 범위 입력
+- 왼쪽 패널 divider 기준 보정으로 패널 폭 변화 일부 대응
 
-## 실행
+## ✅ Requirements
 
-```powershell
-& 'C:\Users\user\anaconda3\python.exe' .\main.py run --config .\config.example.json --csv .\scenes.template.xlsx
-```
+- Windows
+- Python 3.x
+- Vrew 실행 중
+- 해상도, 배율, Vrew 창 크기, 패널 레이아웃이 설정값과 크게 다르지 않은 환경
 
-## 좌표 측정
+## 📁 Files
 
-```powershell
-& 'C:\Users\user\anaconda3\python.exe' .\main.py coords
-```
+- `main.py`: 자동화 실행 스크립트
+- `config.example.json`: 좌표, 타이밍, 범위 적용 설정
+- `create_xlsx_template.mjs`: 엑셀 템플릿 생성 스크립트
+- `scenes.template.xlsx`: 입력 템플릿 예시
+- `images/`: 이미지 파일 폴더
 
-Vrew 창을 띄운 상태에서 원하는 위치에 마우스를 올리고 `Enter`를 누르면 `relative_x`, `relative_y`가 출력됩니다.
+## 📊 Excel Template
 
-## 엑셀 템플릿
-
-`scenes.template.xlsx` 열 구성:
-
+엑셀 열 구성:
 - `dialog_start`: Vrew에서 찾을 대사
-- `image_path`: `images` 폴더 안 파일명 또는 절대 경로
+- `image_path`: `images` 폴더 안 파일명 또는 절대경로
 - `start_clip`: 적용 범위 시작 클립 번호
 - `end_clip`: 적용 범위 끝 클립 번호
 
-예:
+동작 방식:
+- `start_clip`, `end_clip` 둘 다 있으면 해당 범위를 직접 입력
+- `end_clip`가 비어 있으면 다음 행의 `start_clip - 1`로 자동 계산
+- 마지막 행이고 `end_clip`도 비어 있으면 `현재 클립부터 끝까지` 적용
+
+예시:
 
 | dialog_start | image_path | start_clip | end_clip |
 | --- | --- | --- | --- |
 | 숙종대왕 재위 말년 | scene1.png | 2 | 8 |
-| 건너면 초가집 서너 채가 | scene2.png | 9 | 32 |
+| 건너면 초가집 서너 채가 | scene2.png | 9 | |
+| 봄이라 하기엔 바람이 | scene3.png | 33 | |
 
-`start_clip`, `end_clip`를 비워두면 기존처럼 `현재 클립부터 끝까지`를 적용합니다.
+위 예시는 다음과 같이 해석됩니다:
+- 첫 번째 이미지: `2-8`
+- 두 번째 이미지: `9-32`
+- 세 번째 이미지: 끝까지
 
-## 이미지 폴더
+## ▶️ Usage
 
-기본 경로:
+이미지 삽입만:
 
-- `C:\Users\user\Desktop\vrew-image-automation\images`
+```powershell
+python .\main.py run --config .\config.example.json --csv .\scenes.template.xlsx --mode insert
+```
 
-엑셀의 `image_path`에는 보통 파일명만 넣으면 됩니다.
+범위 재정리만:
 
-## 주요 설정
+```powershell
+python .\main.py run --config .\config.example.json --csv .\scenes.template.xlsx --mode range
+```
 
-`config.example.json`에서 자주 조정하는 값:
+삽입과 범위 적용을 한 번에:
 
-- `target_clip_click`: 검색 후 대상 클립 선택 위치
-- `range_apply.panel_divider_x`: 왼쪽 패널 조절 바 x
-- `range_apply.select_image_offset_from_divider_x`: 조절 바 기준 이미지 항목 x 보정
-- `range_apply.apply_range_menu_click`: `적용 범위 변경` 클릭 위치
-- `range_apply.apply_current_to_end_click`: `현재 클립부터 끝까지` 클릭 위치
+```powershell
+python .\main.py run --config .\config.example.json --csv .\scenes.template.xlsx --mode full
+```
 
-## 주의
+좌표 측정:
 
-- 현재 자동화는 내 PC 환경 기준 좌표를 사용합니다.
-- 해상도, 배율, Vrew 창 크기, 패널 폭이 바뀌면 일부 좌표를 다시 맞춰야 할 수 있습니다.
-- `pyautogui` 특성상 마우스를 화면 맨 왼쪽 위로 급하게 옮기면 즉시 중단됩니다.
+```powershell
+python .\main.py coords
+```
+
+## ⚙️ Configuration Notes
+
+`config.example.json`의 좌표값은 특정 PC 환경 기준 예시입니다.
+
+다른 환경에서는 아래 값을 다시 맞춰야 할 수 있습니다:
+- `target_clip_click`
+- `range_apply.panel_divider_x`
+- `range_apply.apply_range_menu_click`
+- `range_apply.apply_current_to_end_click`
+- `range_apply.direct_input_menu_click`
+- `range_apply.direct_input_field_click`
+- `range_apply.direct_input_apply_click`
+
+## ⚠️ Limitations
+
+- 현재 좌표 기반 자동화이므로 다른 PC에서는 재보정이 필요할 수 있습니다.
+- 해상도, 디스플레이 배율, Vrew UI 변경에 영향을 받습니다.
+- 이미지 삽입 기준으로 설계되어 있으며, 영상 파일 자동화는 별도 작업이 필요합니다.
+
+## 🛑 Safety
+
+`pyautogui` failsafe가 켜져 있으므로, 자동화가 이상하게 동작할 때 마우스를 화면 맨 왼쪽 위로 빠르게 옮기면 즉시 중단됩니다.
