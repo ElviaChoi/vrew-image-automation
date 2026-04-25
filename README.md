@@ -96,4 +96,4 @@ python .\main.py coords
 
 ## 🛑 Safety
 
-`pyautogui` failsafe가 켜져 있으므로, 자동화가 이상하게 동작할 때 마우스를 화면 맨 왼쪽 위로 빠르게 옮기면 즉시 중단됩니다.
+실행 중 `Esc` 키를 누르면 자동화를 중단합니다. `pyautogui` failsafe도 켜져 있으므로, 자동화가 이상하게 동작할 때 마우스를 화면 맨 왼쪽 위로 빠르게 옮겨도 중단됩니다.

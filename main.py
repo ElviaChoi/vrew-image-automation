@@ -2,6 +2,7 @@ import argparse
 import csv
 import json
 import time
+import ctypes
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
@@ -16,6 +17,27 @@ from PIL import Image
 
 pyautogui.FAILSAFE = True
 pyautogui.PAUSE = 0.15
+ESC_KEY = 0x1B
+
+
+class AutomationStopped(Exception):
+    pass
+
+
+def is_stop_requested() -> bool:
+    return bool(ctypes.windll.user32.GetAsyncKeyState(ESC_KEY) & 0x8000)
+
+
+def ensure_not_stopped() -> None:
+    if is_stop_requested():
+        raise AutomationStopped("Esc key pressed")
+
+
+def wait_with_stop_check(seconds: float, interval: float = 0.05) -> None:
+    end_time = time.time() + max(seconds, 0)
+    while time.time() < end_time:
+        ensure_not_stopped()
+        time.sleep(min(interval, end_time - time.time()))
 
 
 @dataclass
@@ -158,32 +180,35 @@ def relative_to_absolute(point: dict | None, window) -> tuple[int, int] | None:
 
 
 def click_point(point: dict | None, window, pause: float = 0.2) -> None:
+    ensure_not_stopped()
     absolute = relative_to_absolute(point, window)
     if not absolute:
         return
     pyautogui.click(*absolute)
-    time.sleep(pause)
+    wait_with_stop_check(pause)
 
 
 def hotkey(*keys: str, pause: float = 0.2) -> None:
+    ensure_not_stopped()
     pyautogui.hotkey(*keys)
-    time.sleep(pause)
+    wait_with_stop_check(pause)
 
 
 def activate_vrew(config: dict) -> None:
+    ensure_not_stopped()
     window = get_target_window(config)
     if window.isMinimized:
         window.restore()
-        time.sleep(0.3)
+        wait_with_stop_check(0.3)
     window.activate()
-    time.sleep(config["timing"]["after_activate"])
+    wait_with_stop_check(config["timing"]["after_activate"])
 
 
 def type_search_text(text: str, pause: float = 0.2) -> None:
     pyperclip.copy(text)
     hotkey("ctrl", "a", pause=0.05)
     hotkey("ctrl", "v", pause=0.05)
-    time.sleep(pause)
+    wait_with_stop_check(pause)
 
 
 def load_image_to_clipboard(image_path: Path) -> None:
@@ -208,8 +233,9 @@ def search_dialog(dialog_text: str, config: dict) -> None:
     window = get_target_window(config)
     hotkey("ctrl", "f", pause=config["timing"]["after_open_search"])
     type_search_text(dialog_text, pause=config["timing"]["after_paste_search_text"])
+    ensure_not_stopped()
     pyautogui.press("enter")
-    time.sleep(config["timing"]["after_search_enter"])
+    wait_with_stop_check(config["timing"]["after_search_enter"])
     click_point(config.get("target_clip_click"), window, pause=config["timing"]["after_result_click"])
 
 
@@ -248,31 +274,33 @@ def extend_image_range(
             "y": select_point["y"],
         }
 
-    time.sleep(config["timing"].get("before_range_apply", 0.3))
+    wait_with_stop_check(config["timing"].get("before_range_apply", 0.3))
     click_point(select_point, window, pause=range_cfg.get("after_select_pause", 0.2))
     absolute = relative_to_absolute(select_point, window)
+    ensure_not_stopped()
     pyautogui.rightClick(*absolute)
-    time.sleep(range_cfg.get("after_context_open_pause", 0.2))
+    wait_with_stop_check(range_cfg.get("after_context_open_pause", 0.2))
     click_point(range_cfg.get("apply_range_menu_click"), window, pause=range_cfg.get("submenu_open_pause", 0.15))
 
     effective_end_clip = resolve_end_clip(item, next_item)
 
     if not force_current_to_end and item.start_clip is not None and effective_end_clip is not None:
         click_point(range_cfg.get("direct_input_menu_click"), window, pause=0.05)
-        time.sleep(range_cfg.get("after_direct_input_open_pause", 0.2))
+        wait_with_stop_check(range_cfg.get("after_direct_input_open_pause", 0.2))
         range_text = f"{item.start_clip}-{effective_end_clip}"
         click_point(range_cfg.get("direct_input_field_click"), window, pause=0.05)
         pyperclip.copy(range_text)
         hotkey("ctrl", "a", pause=0.05)
         hotkey("ctrl", "v", pause=0.05)
         if range_cfg.get("submit_direct_input_with_enter", True):
+            ensure_not_stopped()
             pyautogui.press("enter")
         else:
             click_point(range_cfg.get("direct_input_apply_click"), window, pause=0.05)
     else:
         click_point(range_cfg.get("apply_current_to_end_click"), window, pause=0.05)
 
-    time.sleep(config["timing"].get("after_range_apply", 0.6))
+    wait_with_stop_check(config["timing"].get("after_range_apply", 0.6))
 
 
 def drag_image_length(config: dict) -> None:
@@ -285,13 +313,15 @@ def drag_image_length(config: dict) -> None:
     start = relative_to_absolute(drag_cfg["handle_start"], window)
     end = relative_to_absolute(drag_cfg["drag_to"], window)
     duration = drag_cfg.get("duration", 0.25)
-    time.sleep(config["timing"]["before_drag"])
+    wait_with_stop_check(config["timing"]["before_drag"])
     if select_point:
+        ensure_not_stopped()
         pyautogui.click(*select_point)
-        time.sleep(0.2)
+        wait_with_stop_check(0.2)
+    ensure_not_stopped()
     pyautogui.moveTo(*start)
     pyautogui.dragTo(*end, duration=duration, button="left")
-    time.sleep(config["timing"]["after_drag"])
+    wait_with_stop_check(config["timing"]["after_drag"])
 
 
 def process_scene(
@@ -302,6 +332,7 @@ def process_scene(
     mode: str,
     next_item: SceneItem | None = None,
 ) -> None:
+    ensure_not_stopped()
     print(f"[{index}/{total}] Search: {item.dialog_start}")
     search_dialog(item.dialog_start, config)
 
@@ -336,15 +367,15 @@ def run(config_path: Path, csv_path: Path, mode: str) -> None:
     config = load_config(config_path)
     items = load_scene_items(csv_path)
 
-    print("Starting in 5 seconds. Switch back to Vrew now.")
-    time.sleep(5)
+    print("Starting in 5 seconds. Switch back to Vrew now. Press Esc to stop.")
+    wait_with_stop_check(5)
     activate_vrew(config)
 
     total = len(items)
     for idx, item in enumerate(items, start=1):
         next_item = items[idx] if idx < total else None
         process_scene(item, config, idx, total, mode, next_item=next_item)
-        time.sleep(config["timing"]["between_items"])
+        wait_with_stop_check(config["timing"]["between_items"])
 
     print("Done")
 
@@ -391,7 +422,10 @@ def main() -> None:
         print_mouse_position()
         return
 
-    run(Path(args.config), Path(args.csv), args.mode)
+    try:
+        run(Path(args.config), Path(args.csv), args.mode)
+    except AutomationStopped:
+        print("Stopped by Esc key")
 
 
 if __name__ == "__main__":
