@@ -51,6 +51,24 @@ Vrew에서 장면별 이미지 삽입과 적용 범위 변경을 자동화하는
 
 ## ▶️ Usage
 
+GUI 실행:
+
+```powershell
+python .\main.py
+```
+
+또는
+
+```powershell
+python .\main.py gui
+```
+
+폴더에서 바로 실행:
+
+- `run_gui.bat` 더블클릭
+- `launch_gui.pyw` 더블클릭
+- `run_gui.vbs` 더블클릭
+
 이미지 삽입만:
 
 ```powershell
